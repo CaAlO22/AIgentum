@@ -1,0 +1,285 @@
+# AIgentum
+
+**以小博大**：通过多模型并行、隔离执行与交叉审查，用多个高性价比模型对抗单个昂贵超级模型，在极低成本下完成高质量的复杂代码修改任务。
+
+***
+
+## 架构
+
+双进程架构，UI 与核心业务物理隔离：
+
+```
+┌──────────────┐   stdin/stdout (JSON-Line)   ┌──────────────┐
+│   ag-cui     │ <──────────────────────────> │   ag-core    │
+│  终端前端     │      --pipe --link <id>      │  后端引擎     │
+│  流式渲染     │                              │  LLM 循环    │
+│  Ctrl+C 取消  │                              │  工具执行     │
+└──────────────┘                              │  Fusion 编排 │
+                                              └──────┬───────┘
+                                       --pipe --scoped│(并行子代理)
+                                              ┌──────┴───────┐
+                                              │ N 个子 ag-core│
+                                              │ (git worktree)│
+                                              └──────────────┘
+```
+
+- **ag-cui**：静默拉起 `ag-core` 子进程并分配唯一 `link_id`，负责 TUI 渲染、流式输出与快捷键。
+- **ag-remote**：可选的远程接入前端（独立 exe）。在本机启动极简 SSH 服务端，远端 ssh 客户端经它获得与 ag-cui 一致的会话。
+- **ag-core**：全部核心逻辑。亦可独立运行（不带 `--pipe`）作为纯 CLI 工具。
+- **通信协议**：JSON-Line 行协议，每行一个独立 JSON 对象；子代理复用同一协议与二进制。
+
+## 构建与安装
+
+要求 Go 1.24+ 与 Git（Fusion 功能依赖）。
+
+```powershell
+go build -o bin/ag-core.exe ./cmd/ag-core
+go build -o bin/ag-cui.exe ./cmd/ag-cui
+go build -o bin/ag-remote.exe ./cmd/ag-remote   # 可选：远程 SSH 接入服务
+```
+
+将 `bin` 目录加入 `PATH`，或在任意目录运行 `ag-cui`（它会自动在同目录与 `PATH` 中查找 `ag-core`）。
+
+## 配置
+
+查找优先级（前者优先）：
+
+1. **项目级**：`<repo_root>/.aigentum.json`（向上逐级查找）
+2. **用户级**：`~/.config/aigentum/config.json`
+
+> **项目级配置需要显式批准。** 因为查找会沿目录树向上遍历，一个克隆来的陌生仓库、
+> 或者某个祖先目录里的 `.aigentum.json`，都能指定 `api.endpoint` 与 `api_key`——
+> 你的代码与对话随后会被发往那个地址。
+> 所以项目级配置默认**不生效**，首次使用需批准一次：
+>
+> ```powershell
+> AIGENTUM_TRUST_PROJECT_CONFIG=1 ag-cui
+> ```
+>
+> 批准记录为「路径 + 内容 SHA256」，存于 `~/.config/aigentum/trusted_configs.json`；
+> 配置文件内容一变就需重新批准。未获批准时回退到用户级配置并给出提示。
+> `--config <path>` 显式指定的路径不受此限制（那本身就是你的决定）。
+
+```json
+{
+  "models": {
+    "primary": "deepseek-v4-pro",
+    "context": 265000,
+    "sub": [
+      { "name": "deepseek-v4-flash", "note": "来自深度求索的高性价比模型" },
+      { "name": "mimo-v2.5",         "note": "来自小米的高性价比模型",
+        "endpoint": "https://api.mimo.example/v1/chat/completions",
+        "api_key": "${MIMO_API_KEY}",
+        "context": 128000 },
+      { "name": "hy3",               "note": "来自腾讯的高性价比模型" }
+    ]
+  },
+  "api": {
+    "endpoint": "https://opencode.ai/zen/go/v1/chat/completions",
+    "api_key": "${AIGENTUM_API_KEY}"
+  },
+  "fusion": {
+    "timeout_seconds": 600,
+    "max_tokens_per_agent": 80000,
+    "worktree_base": ".ai"
+  },
+  "remote": {
+    "listen": ":2222",
+    "password": "${REMOTE_PASSWORD}",
+    "authorized_keys": "~/.config/aigentum/authorized_keys"
+  }
+}
+```
+
+- `models.context`：模型上下文窗口（token 数），驱动前端上下文占用展示与引擎历史裁剪预算，默认 265000。
+- 子模型可选字段 `endpoint` / `api_key` / `context`：为空时沿用主配置（`api.endpoint` / `api.api_key` / `models.context`），配置了则该子模型使用自己的值（子代理与 `--model` 启动时生效）。
+- `api.api_key` 与子模型 `api_key` 均支持 `${ENV_VAR}` 环境变量展开（推荐，避免明文落盘）。
+- `fusion.timeout_seconds`：单个子代理的超时；`max_tokens_per_agent`：子代理单请求 token 上限；`worktree_base`：worktree 根目录。
+- `remote.*`：ag-remote 远程接入配置，**仅从用户级配置读取**（主机密钥与登录凭据属于机器级设置，与项目无关），详见下文 [ag-remote 远程接入](#ag-remote-远程接入)。
+
+## 使用
+
+### ag-cui（推荐）
+
+```powershell
+$env:AIGENTUM_API_KEY = "<your-key>"
+ag-cui
+```
+
+| 指令 / 按键  | 作用                                                   |
+| -------- | ---------------------------------------------------- |
+| 直接输入     | 发送用户请求，流式渲染回复（Markdown 终端渲染、两行滚动思考窗口、实时速度）与工具调用   |
+| `/new`   | 开始新会话：清空对话历史；若有未裁决的 Fusion 现场，自动 reject 并清理 worktree |
+| `/undo`  | 撤销最近一轮 agent 的文件修改（`write_file`/`edit_file`，含新建文件的删除）；shell 副作用不在范围内 |
+| `/redo`  | 重做最近被 `/undo` 撤销的一轮文件修改                                |
+| `/todo`  | 列出当前会话的任务清单（agent 通过 todo 工具维护）                        |
+| `/bye`   | 退出（等价 `/exit`、`/quit`）                               |
+| `Ctrl+C` | 运行中：取消当前生成；空闲：退出（连按两次强制退出）                           |
+
+### ag-remote 远程接入
+
+`ag-remote` 是独立的 SSH 接入服务（需手动启动）：在本机开启一个极简 SSH 服务端，远端用户用任意 ssh 客户端连接，即可获得与 ag-cui 一致的交互式会话——思考窗口、流式 Markdown、工具审批全部可用。服务本身只监听本地端口，跨网络访问由用户自行配置隧道 / 内网穿透 / 局域网直连。
+
+```powershell
+ag-remote                      # 监听 127.0.0.1:2222（仅本机）
+ag-remote -listen 0.0.0.0:2222 # 显式暴露到所有网卡（有风险，见下）
+```
+
+**默认只监听回环地址。** 连入者拿到的是一个带完整 shell 工具的 agent 会话，
+不应无意间暴露到局域网或公网；需要远端直连时请显式指定监听地址，
+并优先使用 SSH 隧道 / VPN。监听非回环地址时启动横幅会给出警告。
+
+启动横幅会打印主机密钥指纹（首次连接时供客户端核对）与本机局域网地址。
+
+**认证**（`remote` 节，密码与公钥至少配置其一，否则拒绝启动）：
+
+| 字段               | 说明                                                                 |
+| ---------------- | ------------------------------------------------------------------ |
+| `remote.listen`  | 监听地址，默认 `127.0.0.1:2222`（仅本机）                                     |
+| `remote.password`| 登录密码，支持 `${ENV_VAR}` 展开                                               |
+| `remote.hostkey` | ssh-ed25519 主机密钥文件；缺省 `~/.config/aigentum/ssh_host_ed25519_key`，缺失自动生成 |
+| `remote.authorized_keys` | 公钥白名单文件；缺省 `~/.config/aigentum/authorized_keys`（ssh-ed25519 格式，每行一个）  |
+
+```powershell
+# 公钥方式：把自己的公钥追加进白名单文件
+Add-Content ~/.config/aigentum/authorized_keys (Get-Content ~/.ssh/id_ed25519.pub)
+```
+
+**远端连接**：
+
+```powershell
+ssh -p 2222 localhost            # 配合端口转发 / 隧道 / 内网穿透使用（推荐）
+ssh -p 2222 <本机IP>             # 局域网直连（需先 -listen 到非回环地址）
+```
+
+远端会话支持与 ag-cui 相同的指令（`/new`、`/undo`、`/sessions` 等），另加 `/img <服务端路径>` 附加附件（远端无剪贴板，只接受服务器本地路径）。`Esc Esc` 打断生成，双击 `Ctrl+C` 退出会话。会话工作目录为 ag-remote 的启动目录（通常是项目根）。
+
+实现说明：SSH 服务端为纯标准库实现（curve25519-sha256 密钥交换 + Terrapin 缓解、ssh-ed25519 主机密钥、aes-ctr 加密 + hmac-sha2、password/publickey 认证），并支持会话中的**密钥重协商**——收发数据量达到 1 GiB 或距上次交换满 1 小时后自动换密钥，避免整段会话长期复用同一份临时密钥。刻意不支持端口转发、exec、sftp 等能力——唯一目的是把一个交互式 AIgentum 会话安全地暴露给 ssh 客户端。
+
+### ag-core 独立模式
+
+```powershell
+ag-core
+```
+
+在标准终端直接人机交互，支持与 CUI 相同的 `/new`、`/bye` 等指令。
+
+### ag-core 参数
+
+| 参数                | 说明                                                 |
+| ----------------- | -------------------------------------------------- |
+| `--pipe`          | JSON-Line 协议模式（由 ag-cui / Fusion 编排器拉起）            |
+| `--link <id>`     | 唯一链路 ID                                            |
+| `--scoped`        | 子代理沙箱模式（读取 `AIGENTUM_SCOPE_FILE` 环境变量指定的 Scope 配置） |
+| `--model <name>`  | 覆盖配置中的模型                                           |
+| `--config <path>` | 显式指定配置文件                                           |
+
+## 标准工具集
+
+主/子代理统一使用以下工具（OpenAI Function Calling 规范）：
+
+| 工具               | 说明                                   |
+| ---------------- | ------------------------------------ |
+| `shell`          | 执行命令，返回 stdout/stderr/退出码；受 Scope 管控 |
+| `read_file`      | 带行号读取文件，支持 `offset`/`limit` 分页       |
+| `write_file`     | 新建或全量覆写文件                            |
+| `edit_file`      | 精确匹配 `old_str` 唯一出现并替换为 `new_str`    |
+| `list_directory` | 列目录，支持递归                             |
+
+主代理额外持有两个元工具：
+
+| 元工具               | 说明                    |
+| ----------------- | --------------------- |
+| `subagent`        | 将明确子任务委托给**单个**指定子模型  |
+| `fusion_subagent` | 将复杂任务分发给**多个**子模型并行竞争 |
+
+## Fusion 工作流
+
+`fusion_subagent` 被合法调用后，引擎执行五个阶段：
+
+1. **环境准备** — 校验主工作树干净；为确保这一点，`worktree_base`（默认 `.ai`）会被自动写入 `.git/info/exclude`（不改动你的 `.gitignore`，也不进版本历史）。随后为每个模型 `git worktree add` 到 `.ai/wt-<model>`，并写入 Scope 配置（路径限制 + 命令白名单）。
+2. **并行执行** — 拉起 N 个子 `ag-core --pipe --scoped` 进程，各自在 worktree 内独立编码、测试；越界操作被 Scope 拦截并把错误回传给子代理；完成后须写 `AGENTUM_REPORT.md` 并 commit。
+3. **汇合审查** — 收集每个 worktree 的报告、`git diff` 与工具活动摘要，打包交还主代理。
+4. **主代理裁决** — 输出结构化 JSON：`{"verdict": "adopt"|"redo"|"reject", "model": "...", "reason": "..."}`；引擎据此 merge 分支 / 主代理亲自重做 / 清理报错。解析失败自动重试，3 次后强制 reject。
+5. **清理** — 无论裁决结果，一律 `git worktree remove` + 删除临时分支，保证项目目录干净。
+
+### 硬性禁令
+
+`fusion_subagent` **仅限用于现有项目的调试、重构与修改，严禁从零创建新项目**。该限制在引擎代码层面硬拦截：调用时若当前目录不是有 commit 历史的 Git 仓库，直接返回错误——
+
+```
+ERROR: fusion_subagent is strictly forbidden for creating projects from scratch.
+It is only allowed for debugging and modifying existing projects.
+Please use standard generation or 'subagent' instead.
+```
+
+## 安全（Scope 拦截）
+
+子代理的所有工具调用经过三层拦截：
+
+1. **硬黑名单**：`rm -rf /`、`git push --force`、`shutdown`、格式化磁盘等灾难性命令一律拒绝。
+   判定在 **argv 级别**进行（先把命令按 `;` `|` `&&` 切段、再分词，然后按
+   「程序名 + flag + 操作数」匹配），所以 `rm -r -f /`、`rm --recursive --force /`、
+   `rm -rf $HOME`、`cd /tmp && rm -rf /`、`del /f /s /q c:\` 这类等价变体同样被拦下。
+   对整条命令做子串匹配的老做法加个空格就能绕过，已不再使用。
+2. **路径沙箱**：文件操作必须落在 worktree 内，且**解析符号链接后**再判定，
+   避免用软链把读写导向沙箱之外；shell 命令中的 `../` 相对路径逃逸同样被拒绝。
+3. **命令白名单**：Fusion 子代理仅允许常用构建/测试/检查命令（git、go、python、node、npm、cargo、make 等）。
+
+> **⚠️ 这层拦截的准确定位：防误操作，不是防对抗。**
+>
+> 白名单必须包含 `python`、`node`、`go` 等通用解释器（构建与测试离不开它们），
+> 而 `python -c "…"`、`node -e "…"`、`go run x.go` 可以执行任意代码——
+> 它们通过白名单校验后不再受其它检查约束。同理，shell 命令最终交给
+> `sh -c` / `cmd /c` 执行，绝对路径、`$HOME`、环境变量展开等方式都能触达沙箱之外的文件。
+>
+> 所以这套机制适用于"让自家模型在自家项目里干活时别手滑"，
+> **不能**作为抵御不可信输入的边界（例如让模型处理来路不明的仓库内容）。
+> 需要真正的隔离时，应使用容器 / macOS seatbelt / Windows Job Object 等 OS 级机制。
+
+此外 `shell` 工具有两条护栏：单条命令默认 **5 分钟超时**（超时后连进程树一起终止），
+输出捕获上限 **4 MB**（超出部分丢弃，避免 `yes` 这类命令把内存吃光）。
+
+## 日志与排障
+
+Pipe 模式下 ag-core 的日志**只写文件不写 stdout**（保护协议通道）：
+
+- 主代理：`%TEMP%\aigentum-core-<link>.log`
+- 子代理：`%TEMP%\aigentum-sub-<id>.log`
+
+## 开发
+
+```powershell
+go test ./...     # 全量测试（含 LLM 模拟、ReAct 全链路、Fusion 硬拦截、Scope 拦截）
+go vet ./...
+gofmt -l .
+```
+
+### 目录结构
+
+```
+aigentum/
+├── cmd/
+│   ├── ag-core/main.go       # Core 入口：--pipe/--link/--scoped 与独立 CLI
+│   ├── ag-cui/               # CUI 前端（装配 + 状态机 + 输入循环）
+│   │   ├── main.go           #   进程装配：信号、ipc、Ctrl+C、看门狗
+│   │   ├── ui.go             #   UI 状态机：协议消息 -> 渲染组件
+│   │   └── input.go          #   输入循环：审批响应、斜杠命令表、用户输入
+│   └── ag-remote/            # 远程 SSH 接入前端（独立 exe，手动启动）
+│       ├── main.go           #   配置加载、主机密钥、监听横幅
+│       ├── session.go        #   会话胶水：SSH 通道 <-> ag-core 管道桥接（CRLF 适配）
+│       ├── ui.go             #   远端 UI 状态机（复用 cui 渲染组件）
+│       └── input.go          #   远端输入编辑器：按键解析、斜杠命令、/img 附件
+├── internal/
+│   ├── config/               # .aigentum.json 加载（项目级 > 用户级）+ remote 节
+│   ├── protocol/             # cui <-> core JSON-Line 协议
+│   ├── ipc/                  # 管道管理与子进程拉起
+│   ├── cui/                  # 终端渲染组件：思考窗口、流式 Markdown（活动行实时重绘）、速率计
+│   ├── sshserver/            # 纯标准库 SSH-2 服务端（KEX/认证/通道/流控）
+│   ├── llm/                  # OpenAI 兼容客户端（流式 + Function Calling）
+│   ├── tools/                # 标准工具集 + Scope 拦截器
+│   ├── fusion/               # Fusion 编排：worktree、并行子代理、裁决、清理
+│   └── engine/               # ReAct 循环、提示词注入、裁决状态机
+└── .aigentum.json            # 项目级配置示例
+```
+
