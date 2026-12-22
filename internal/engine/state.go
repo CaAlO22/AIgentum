@@ -85,11 +85,22 @@ func NewTracker(emit Emitter, logger *log.Logger, sessionID string) *Tracker {
 // state + phase + detail 三者全等时不重复广播（避免高频噪音，
 // 例如连续多轮 PhaseLLM）。
 func (t *Tracker) Set(state protocol.State, phase protocol.Phase, detail string) protocol.TaskState {
+	snap, changed := t.apply(state, phase, detail, false)
+	if changed {
+		t.publish(snap)
+	}
+	return snap
+}
+
+// apply 在锁内完成状态归一化与迁移，返回快照与"是否真的发生了变更"。
+//
+// force=true 绕过 closed 早退，仅供 Close 在关闭前落入终结态使用：
+// 若走 Set 路径，Close 已置 closed 会让这次迁移静默失效。
+func (t *Tracker) apply(state protocol.State, phase protocol.Phase, detail string, force bool) (protocol.TaskState, bool) {
 	t.mu.Lock()
-	if t.closed {
-		snap := t.cur
-		t.mu.Unlock()
-		return snap
+	defer t.mu.Unlock()
+	if t.closed && !force {
+		return t.cur, false
 	}
 	// 阶段只对进行中的任务有意义：终结态与 idle 一律清空。
 	// 先归一化再比对，避免"内容相同但表示不同"导致的重复广播。
@@ -97,9 +108,7 @@ func (t *Tracker) Set(state protocol.State, phase protocol.Phase, detail string)
 		phase = ""
 	}
 	if t.cur.State == state && t.cur.Phase == phase && t.cur.Detail == detail {
-		snap := t.cur
-		t.mu.Unlock()
-		return snap
+		return t.cur, false
 	}
 	next := t.cur
 	next.PrevState = t.cur.State
@@ -109,12 +118,14 @@ func (t *Tracker) Set(state protocol.State, phase protocol.Phase, detail string)
 	next.Seq = t.cur.Seq + 1
 	next.Since = time.Now().UnixMilli()
 	t.cur = next
-	t.mu.Unlock()
+	return next, true
+}
 
-	// 同步广播：与工具/文本事件保持同序（Emitter 自身带锁）。
-	t.emit(next.Message(protocol.TypeTaskState))
-	t.enqueue(next)
-	return next
+// publish 广播一次状态变更：同步发协议消息（与工具/文本事件保序），
+// 异步派发给 hook 与 Sink（不阻塞 Agent 循环）。
+func (t *Tracker) publish(snap protocol.TaskState) {
+	t.emit(snap.Message(protocol.TypeTaskState))
+	t.enqueue(snap)
 }
 
 // Idle 迁移到空闲态（/new、/resume 之后）。
@@ -197,13 +208,27 @@ func (t *Tracker) Close() {
 		t.mu.Unlock()
 		return
 	}
-	t.closed = true
+	// 关闭前先落到终结态：任务仍在进行时被关闭属于"意外中断",
+	// 而非用户主动取消。这一步必须先于置 closed 完成——走 Set 路径
+	// 会被"关闭后早退"拦掉，导致自动中断静默失效。
 	needInterrupt := !t.cur.State.Terminal() && t.cur.State != protocol.StateIdle
 	t.mu.Unlock()
 
 	if needInterrupt {
-		t.Finish(protocol.StateInterrupted, "session closed while a task was in progress")
+		if snap, changed := t.apply(protocol.StateInterrupted, "",
+			"session closed while a task was in progress", true); changed {
+			t.publish(snap)
+		}
 	}
+
+	t.mu.Lock()
+	if t.closed {
+		// 并发 Close：另一路已经完成收尾。
+		t.mu.Unlock()
+		return
+	}
+	t.closed = true
+	t.mu.Unlock()
 
 	close(t.stop)
 	<-t.done

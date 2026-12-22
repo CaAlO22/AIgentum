@@ -30,6 +30,7 @@ type ui struct {
 	approveID string // 非空表示正在等待用户审批该 ID 的工具调用
 	ready     bool   // 已收到 session_ready
 	readyCh   chan struct{}
+	closing   atomic.Bool // 前端主动退出，core 关闭消息流是预期行为
 
 	prompted bool        // 提示符悬挂在光标前（行内无用户输入）
 	typing   atomic.Bool // 输入管线中有未提交的用户按键（提示符不可擦除）
@@ -215,6 +216,9 @@ func (u *ui) renderLoop(msgs <-chan protocol.Message, coreLog string) {
 		u.handleMsg(m)
 	}
 
+	if u.closing.Load() {
+		return
+	}
 	// 消息通道关闭：core 进程退出或管道断裂。
 	// 明确告知用户并退出，避免静默挂死在输入循环。
 	u.mu.Lock()

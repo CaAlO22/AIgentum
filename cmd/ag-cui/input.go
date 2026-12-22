@@ -115,7 +115,6 @@ func (e *editor) route(line string) bool {
 	}
 	if exitCommands[input] {
 		cui.Debugf("input: shutdown command")
-		_ = e.link.Send(protocol.Message{Type: protocol.TypeShutdown})
 		return true
 	}
 	if input == "/img" || strings.HasPrefix(input, "/img ") {
@@ -474,7 +473,6 @@ func lineInputLoop(link *ipc.Link, u *ui) {
 		}
 		if exitCommands[input] {
 			cui.Debugf("input: shutdown command")
-			_ = link.Send(protocol.Message{Type: protocol.TypeShutdown})
 			return
 		}
 		if input == "/img" || strings.HasPrefix(input, "/img ") {

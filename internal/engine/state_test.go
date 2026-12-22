@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -77,6 +78,18 @@ func (s *memSink) states() []protocol.State {
 		out = append(out, st.State)
 	}
 	return out
+}
+
+// last 返回最近一次收到的状态；尚未收到时返回空串。
+// 断言"最终到达哪个状态"比断言"收到几条"稳健：注册订阅时
+// Tracker 会立即补发一次当前快照，条数取决于注册与派发的时序。
+func (s *memSink) last() protocol.State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.got) == 0 {
+		return ""
+	}
+	return s.got[len(s.got)-1].State
 }
 
 func (s *memSink) startCount() int {
@@ -206,16 +219,13 @@ func TestTrackerSinkReceivesCurrentStateOnRegister(t *testing.T) {
 
 	s := &memSink{}
 	tr.AddSink(s)
-	waitFor(t, "sink to receive current state", func() bool { return len(s.states()) == 1 })
-	if s.states()[0] != protocol.StateRunning {
-		t.Errorf("sink got %v, want [running]", s.states())
-	}
+	// 注册即补发当前快照：否则在两次变更之间挂载的消费者会处于盲区。
+	waitFor(t, "sink to receive current state", func() bool {
+		return s.last() == protocol.StateRunning
+	})
 
 	tr.Finish(protocol.StateDone, "")
-	waitFor(t, "sink to receive done", func() bool { return len(s.states()) == 2 })
-	if s.states()[1] != protocol.StateDone {
-		t.Errorf("sink states = %v, want done last", s.states())
-	}
+	waitFor(t, "sink to receive done", func() bool { return s.last() == protocol.StateDone })
 }
 
 func TestTrackerHookReceivesCurrentStateOnRegister(t *testing.T) {
@@ -225,21 +235,22 @@ func TestTrackerHookReceivesCurrentStateOnRegister(t *testing.T) {
 
 	var mu sync.Mutex
 	var got []protocol.State
+	last := func() protocol.State {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) == 0 {
+			return ""
+		}
+		return got[len(got)-1]
+	}
 	tr.OnChange(func(st protocol.TaskState) {
 		mu.Lock()
 		defer mu.Unlock()
 		got = append(got, st.State)
 	})
 	waitFor(t, "hook to receive current state", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(got) == 1
+		return last() == protocol.StateAwaitUser
 	})
-	mu.Lock()
-	defer mu.Unlock()
-	if got[0] != protocol.StateAwaitUser {
-		t.Errorf("hook got %v, want [awaiting_user]", got)
-	}
 }
 
 // TestTrackerSlowSinkDoesNotBlockAgentLoop Sink 卡住时 Set 必须立即返回，
@@ -278,8 +289,10 @@ func TestTrackerDropsWhenQueueFull(t *testing.T) {
 	tr.AddSink(s)
 	waitFor(t, "sink to be engaged", func() bool { return s.startCount() == 1 })
 
+	// detail 必须每次不同：Tracker 对完全相同的 (state, phase, detail)
+	// 会去重，不制造差异就永远填不满队列。
 	for i := 0; i < trackerQueue+50; i++ {
-		tr.Set(protocol.StateRunning, protocol.PhaseTool, "x")
+		tr.Set(protocol.StateRunning, protocol.PhaseTool, fmt.Sprintf("t%d", i))
 	}
 	if tr.Dropped() == 0 {
 		t.Error("expected dropped updates, got 0")
@@ -294,12 +307,13 @@ func TestTrackerCloseInterruptsRunningTask(t *testing.T) {
 	tr := NewTracker(nil, nil, "")
 	s := &memSink{}
 	tr.AddSink(s)
-	waitFor(t, "initial state", func() bool { return len(s.states()) >= 1 })
+	waitFor(t, "initial state", func() bool { return s.last() == protocol.StateIdle })
 
 	tr.Set(protocol.StateRunning, protocol.PhaseLLM, "")
 	tr.Close()
 
-	if last := s.states()[len(s.states())-1]; last != protocol.StateInterrupted {
+	// Close 会把残留快照刷给 Sink 后再关闭它，所以这里直接看最终落到的状态。
+	if last := s.last(); last != protocol.StateInterrupted {
 		t.Errorf("final state = %q, want interrupted", last)
 	}
 	if tr.Snapshot().State != protocol.StateInterrupted {
@@ -335,11 +349,15 @@ func TestTrackerPanickingHookIsolated(t *testing.T) {
 	tr.AddSink(s)
 
 	tr.Set(protocol.StateRunning, protocol.PhaseLLM, "")
-	waitFor(t, "sink to still receive state", func() bool { return len(s.states()) == 2 })
+	waitFor(t, "sink to still receive state after hook panic", func() bool {
+		return s.last() == protocol.StateRunning
+	})
 
 	// 派发循环存活：panic 之后仍能继续派发。
 	tr.Set(protocol.StateRunning, protocol.PhaseTool, "shell")
-	waitFor(t, "dispatch loop to survive panic", func() bool { return len(s.states()) == 3 })
+	waitFor(t, "dispatch loop to survive panic", func() bool {
+		return s.last() == protocol.StateRunning && s.startCount() >= 3
+	})
 }
 
 // TestTrackerSetAfterClose 关闭后的 Set 是空操作，且不改变最终快照。

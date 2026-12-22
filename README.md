@@ -1,5 +1,16 @@
 # AIgentum
 
+| 入口 | 用途 | 位置 |
+| --- | --- | --- |
+| `ag` | 桌面终端，行首 `：` 提问、`？` 诊断、`：/` 选 Skill | [开发任务书](docs/terminal/README.md) · [Agent 开发入口](AGENTS.md)，待实现 |
+| `agh` | 在当前终端和当前目录启动完整编码 Agent，`/bye` 返回原 Shell | 本页下方的根 Go 模块，已有实现 |
+
+Windows 和 Linux 计划各提供[两个安装包](docs/terminal/README.md#安装包与启动入口)。`aigentum-terminal` 提供终端和内嵌助手，`aigentum-full` 另含完整 Agent。两版安装时都会自动注册应用名 **AIgentum Terminal** 和全局命令 `ag`，完整版还会注册 `agh`。
+
+## 完整 Agent · agh
+
+安装并配置好后，在 PowerShell、CMD、Git Bash、Linux Shell 或 AIgentum 里输入 `agh` 即可。不需要 WezTerm。运行 `agh --help` 可在未配置模型时查看用法。
+
 **以小博大**：通过多模型并行、隔离执行与交叉审查，用多个高性价比模型对抗单个昂贵超级模型，在极低成本下完成高质量的复杂代码修改任务。
 
 ***
@@ -30,7 +41,32 @@
 
 ## 构建与安装
 
-要求 Go 1.24+ 与 Git（Fusion 功能依赖）。
+要求 Go 1.24+，使用 Fusion 时需要 Git。以下命令从仓库根目录执行。`agh` 直接由原有 `cmd/ag-cui` 构建，和 `ag-core` 配套使用。使用已在 PATH 中的个人目录即可，无需定义 Shell 别名。在已有安装上运行构建命令会更新同名文件。
+
+### Windows · PowerShell
+
+```powershell
+$dest = Join-Path $HOME '.local\bin'
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+go build -trimpath -o (Join-Path $dest 'ag-core.exe') ./cmd/ag-core
+go build -trimpath -o (Join-Path $dest 'agh.exe') ./cmd/ag-cui
+agh --help
+```
+
+### Linux · Bash / Zsh
+
+```sh
+mkdir -p "$HOME/.local/bin"
+go build -trimpath -o "$HOME/.local/bin/ag-core" ./cmd/ag-core
+go build -trimpath -o "$HOME/.local/bin/agh" ./cmd/ag-cui
+agh --help
+```
+
+若找不到命令，将上述安装目录加入用户 PATH 后重开终端。Windows 与 WSL 或远程 Linux 属于不同运行环境，分别安装。升级或移动时保持两个文件同目录同版本。卸载时移除 `agh`，没有其他前端依赖 `ag-core` 时可一并移除。配置与会话可保留。
+
+### 兼容入口与可选远程服务
+
+需要原命令名或独立 SSH 接入时也可在本地构建：
 
 ```powershell
 go build -o bin/ag-core.exe ./cmd/ag-core
@@ -99,11 +135,11 @@ go build -o bin/ag-remote.exe ./cmd/ag-remote   # 可选：远程 SSH 接入服�
 
 ## 使用
 
-### ag-cui（推荐）
+### agh（与 ag-cui 使用同一前端）
 
 ```powershell
 $env:AIGENTUM_API_KEY = "<your-key>"
-ag-cui
+agh
 ```
 
 | 指令 / 按键  | 作用                                                   |
@@ -173,6 +209,151 @@ ag-core
 | `--scoped`        | 子代理沙箱模式（读取 `AIGENTUM_SCOPE_FILE` 环境变量指定的 Scope 配置） |
 | `--model <name>`  | 覆盖配置中的模型                                           |
 | `--config <path>` | 显式指定配置文件                                           |
+
+## 任务状态接口（供外部集成）
+
+引擎把"当前任务处在什么状态"作为**机器可读**数据对外暴露，供脚本、监控、编辑器插件等
+外部消费方使用——不再需要去解析人类可读的 `status` 文本。
+
+### 三条通道
+
+| 通道 | 触发方式 | 适用场景 |
+| --- | --- | --- |
+| `task_state` 协议消息 | 状态变更时主动广播（stdout JSON-Line） | 已经在消费协议流的进程（ag-cui / ag-remote / 自研前端） |
+| `heartbeat` 协议消息 | 周期性发送（`--pipe` 模式默认 5s） | 存活探测：连续多个周期收不到即判定 core 崩溃/挂死 |
+| 状态文件 | 原子写 `<路径>`（需显式启用） | 完全解耦的外部轮询：CI、监控、桌面小工具 |
+
+三者的内容都是同一份 `TaskState` 快照。
+
+### 状态枚举
+
+`state` 是**终局 / 阻塞**语义——只看这一层就足以判断任务死活：
+
+| `state` | 语义 | 终结 |
+| --- | --- | --- |
+| `idle` | 空闲：无进行中的任务（初始态、`/new`、`/resume` 之后） | 否 |
+| `running` | 执行中：模型推理或工具执行 | 否 |
+| `awaiting_user` | **阻塞等待用户介入**（工具审批等），必须有外部应答才能继续 | 否 |
+| `done` | 任务正常完成 | 是 |
+| `cancelled` | 用户主动中断（Ctrl+C / `cancel`） | 是 |
+| `failed` | 任务因错误终止 | 是 |
+| `interrupted` | **意外中断**：进程退出、panic、宿主放弃会话等非用户意图 | 是 |
+
+`phase` 只在 `running` 内部有意义，终结态与 `idle` 下一律为空：
+
+| `phase` | 说明 | `detail` |
+| --- | --- | --- |
+| `llm` | 调用模型（等待 / 接收输出） | 空 |
+| `tool` | 执行工具 | 工具名 |
+| `subagent` | 单模型子代理 | 模型名 |
+| `fusion` | 多模型并行竞争 | 参与模型 |
+| `verdict` | 等待主模型对 fusion 结果裁决 | 空 |
+| `approval` | 等待用户审批 | 工具名 |
+
+### 快照字段
+
+```json
+{
+  "state": "awaiting_user",
+  "prev_state": "running",
+  "phase": "approval",
+  "detail": "shell",
+  "seq": 3,
+  "turn_id": 1,
+  "since_ms": 1793115310227,
+  "session_id": "20261027-233509-944e94",
+  "pid": 14292
+}
+```
+
+- `seq` 单调递增，标识"哪一次状态变更"。**同 seq 表示同一份快照的重发**（例如应答
+  `query_state`），消费方据此去重、也可据此发现漏收。
+- `turn_id` 是回合序号，从 1 开始；`0` 表示还没有过回合。
+- `since_ms` 是进入当前状态的 Unix 毫秒时间戳。
+- `pid` 供外部做存活校验：**状态是 `running` 但该 pid 已不存在 → 判定意外中断**。
+
+### 方式一：轮询状态文件
+
+设置 `AIGENTUM_STATUS_FILE` 后，引擎会把快照原子写入该路径（先写 `.tmp` 再 rename，
+读方永远不会看到写了一半的 JSON）。父目录会自动创建，进程退出后文件**保留**——
+这是事后排查中断的现场证据。
+
+```powershell
+$env:AIGENTUM_STATUS_FILE = "$PWD\.aigentum\status.json"
+ag-core --pipe --link demo
+```
+
+```powershell
+# 外部轮询
+Get-Content .aigentum\status.json | ConvertFrom-Json | Select-Object state, phase, detail, pid
+```
+
+未设置该环境变量时不会写盘（零副作用）。
+
+### 方式二：消费协议消息
+
+`--pipe` 模式下状态变更会以 `task_state` 消息主动推送，与 `tool_call`、
+`assistant_delta` 等事件**同序**（不会插队）：
+
+```jsonl
+{"type":"session_ready","model":"deepseek-v4-pro","state":"idle","heartbeat_sec":5,...}
+{"type":"task_state","state":"running","phase":"llm","seq":1,"turn_id":1,...}
+{"type":"task_state","state":"running","phase":"tool","detail":"shell","seq":2,...}
+{"type":"task_state","state":"awaiting_user","phase":"approval","detail":"shell","seq":3,...}
+{"type":"approval_request","id":"appr-...","name":"shell","arguments":"..."}
+{"type":"task_state","state":"done","seq":6,...}
+```
+
+`session_ready` 会携带 `state` 与 `heartbeat_sec`：后者为 0 表示本连接未启用心跳。
+
+外部也可以主动问一次当前状态——发送 `{"type":"query_state"}`，
+引擎会以 `task_state` 消息回应当前快照（同一个 `seq`），不会改变状态。
+
+### 方式三：Go 内嵌
+
+```go
+eng, _ := engine.New(engine.Options{
+    Config: cfg,
+    OnStateChange: func(st protocol.TaskState) {
+        log.Printf("state=%s phase=%s detail=%s", st.State, st.Phase, st.Detail)
+    },
+    StateSinks: []engine.StateSink{mySink}, // 自定义落盘 / webhook / HTTP 端点
+})
+
+snap := eng.State()          // 随时读当前快照
+eng.MarkInterrupted("...")   // 宿主侧非用户意图的中断
+```
+
+回调与 Sink 由后台 goroutine **串行**调用，不会阻塞 Agent 主循环；队列满时丢弃中间态
+（状态是"最新值"语义）并计数到 `Tracker.Dropped()`。实现 `StateSink` 只需两个方法：
+
+```go
+type StateSink interface {
+    Write(protocol.TaskState) error
+    Close() error
+}
+```
+
+### 如何判定"意外中断"
+
+进程被强杀（崩溃、OOM、断电）时来不及写任何收尾状态，因此外部判定要靠组合证据：
+
+1. 状态文件/最后一次广播停在 `running` 或 `awaiting_user`（非终结态）；
+2. `pid` 对应的进程已不存在（或连接已断开）；
+3. `--pipe` 模式下连续 3 个 `heartbeat_sec` 周期收不到**任何**消息。
+
+`ag-cui` / `ag-remote` 内置了第 3 条的看门狗，超时后打印
+`[interrupted] no message from ag-core ...` 并提示 core 日志位置。
+
+反之，用户主动 Ctrl+C 会得到 `cancelled`，任务自身报错会得到 `failed`——
+三者语义互斥，便于自动化区分"该重试"还是"该通知人"。
+
+### 环境变量
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `AIGENTUM_STATUS_FILE` | 空（不写盘） | 状态文件路径；相对路径按当前工作目录解析 |
+| `AIGENTUM_HEARTBEAT_SEC` | `5` | 心跳周期；`0` 关闭心跳（仅 `--pipe` 模式生效） |
 
 ## 标准工具集
 

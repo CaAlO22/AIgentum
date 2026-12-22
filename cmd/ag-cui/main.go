@@ -1,4 +1,4 @@
-// ag-cui 是 AIgentum 的前端交互进程：
+// agh（兼容名 ag-cui）是 AIgentum 完整 Agent 的前端交互进程：
 // 静默拉起 ag-core 子进程（--pipe --link <id>），维护终端 UI——
 // 默认打开的两行滚动思考窗口（行尾实时速度/上下文/耗时）、
 // 流式 Markdown 渲染的正文输出、输出间歇的瞬态状态行，
@@ -47,6 +47,13 @@ func restoreTerminal() {
 }
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "-h" || os.Args[1] == "--help") {
+		fmt.Printf("Usage: %s\n\nAIgentum — start the full coding agent in the current directory.\n", filepath.Base(os.Args[0]))
+		fmt.Println("Config: ~/.config/aigentum/config.json or a trusted .aigentum.json")
+		fmt.Println("Commands: /skills, /sessions, /resume [id], /new, /undo, /redo, /bye")
+		return
+	}
+
 	// 尽早接管 Ctrl+C：若在 signal.Notify 注册前收到中断，
 	// 进程会被默认处理器直接终止——表现为“直接退出且无任何输出”。
 	sigCh := make(chan os.Signal, 1)
@@ -104,12 +111,14 @@ func main() {
 				case <-sigCh:
 				}
 				if ui.busy() {
+					ui.closing.Store(true)
 					restoreTerminal()
 					fmt.Fprintln(os.Stderr, "\nag-cui: forced exit")
 					link.Close()
 					os.Exit(130)
 				}
 			} else {
+				ui.closing.Store(true)
 				restoreTerminal()
 				fmt.Fprintln(os.Stderr, "\nag-cui: bye")
 				link.Close()
@@ -119,7 +128,9 @@ func main() {
 	}()
 
 	inputLoop(link, ui)
-	link.Close()
+	// 先登记主动退出，再请求 core 关闭，避免渲染协程把正常 EOF 当作崩溃。
+	ui.closing.Store(true)
+	_ = link.Send(protocol.Message{Type: protocol.TypeShutdown})
 }
 
 // setupDebugLog 初始化渲染管线调试日志（%TEMP%\ag-cui-debug.log）。
