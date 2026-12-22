@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "host": {
+    "wezterm": "",
+    "shell": ""
+  },
+  "appearance": {
+    "scheme": "dark",
+    "font": "",
+    "font_size": 12,
+    "colors": {
+      "accent": "#8EC5FF"
+    }
+  },
+  "provider": {
+    "url": "https://example.invalid/v1/chat/completions",
+    "model": "",
+    "api_key_env": "AIGENTUM_TERMINAL_KEY"
+  },
+  "skills": {
+    "roots": [
+      "~/.agents/skills",
+      "~/.claude/skills",
+      "~/.codex/skills",
+      "~/.aigentum/skills"
+    ],
+    "auto": true
+  },
+  "limits": {
+    "max_commands": 3,
+    "max_requests": 6,
+    "command_timeout_seconds": 30,
+    "request_timeout_seconds": 60,
+    "context_bytes": 16384
+  }
+}

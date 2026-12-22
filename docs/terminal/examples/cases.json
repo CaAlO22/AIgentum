@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "inputs": [
+    {
+      "initial": "",
+      "event": "type",
+      "text": "：怎么查历史",
+      "mode": "ask",
+      "body": "怎么查历史"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "？",
+      "mode": "diagnose",
+      "body": ""
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "？只解释最后一行",
+      "mode": "diagnose",
+      "body": "只解释最后一行"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "：/摘要",
+      "mode": "pick",
+      "query": "摘要",
+      "matches": [
+        "brief-output",
+        "log-digest"
+      ]
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "：/bfo",
+      "mode": "pick",
+      "query": "bfo",
+      "matches": [
+        "brief-output"
+      ]
+    },
+    {
+      "initial": "echo ",
+      "event": "type",
+      "text": "？",
+      "mode": "shell"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": " : foo",
+      "mode": "shell"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": " ：查找",
+      "mode": "shell"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": ": echo hi",
+      "mode": "shell"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "?a",
+      "mode": "shell"
+    },
+    {
+      "initial": "",
+      "event": "paste",
+      "text": "：/brief-output 不自动提交\n第二行",
+      "mode": "pending"
+    }
+  ],
+  "captures": [
+    {
+      "id": "single",
+      "zone": "single",
+      "lines": [
+        "not found"
+      ],
+      "expected": "not found",
+      "exit_code": 2
+    },
+    {
+      "id": "last-line",
+      "zone": "multi",
+      "lines": [
+        "start",
+        "middle",
+        "LAST_SENTINEL"
+      ],
+      "expected": "start\nmiddle\nLAST_SENTINEL",
+      "exit_code": 1
+    },
+    {
+      "id": "empty",
+      "zone": "empty",
+      "lines": [],
+      "expected": "",
+      "exit_code": 0
+    }
+  ],
+  "turns": [
+    {
+      "id": "diagnose",
+      "input": "？",
+      "capture_id": "last-line",
+      "expect_request_contains": [
+        "LAST_SENTINEL",
+        "start",
+        "middle"
+      ],
+      "expect_request_excludes": [
+        "OTHER_PANE_SENTINEL",
+        "NEXT_PROMPT_SENTINEL"
+      ],
+      "events": [
+        {
+          "answer": "最后一行是 LAST_SENTINEL。"
+        }
+      ],
+      "runs": 0
+    },
+    {
+      "id": "auto-skill",
+      "input": "：请将这段文字整理成一句中文摘要。今天跑通测试。",
+      "expect_request_contains": [
+        "brief-output"
+      ],
+      "expect_request_excludes": [
+        "保持原意和数字"
+      ],
+      "events": [
+        {
+          "tool": "load_skill",
+          "args": {
+            "id": "$id:brief-output"
+          }
+        },
+        {
+          "tool": "skill_resource",
+          "args": {
+            "path": "references/format.md"
+          }
+        },
+        {
+          "answer": "简报 今天跑通测试。"
+        }
+      ],
+      "runs": 0
+    },
+    {
+      "id": "answer",
+      "input": "：你好",
+      "events": [
+        {
+          "answer": "你好。"
+        }
+      ]
+    },
+    {
+      "id": "fill",
+      "input": "：怎么查看当前目录",
+      "events": [
+        {
+          "tool": "suggest",
+          "args": {
+            "command": "pwd",
+            "explanation": "显示当前目录"
+          }
+        }
+      ],
+      "decisions": ["tab"],
+      "expect_buffer": "pwd",
+      "runs": 0
+    },
+    {
+      "id": "run",
+      "input": "：帮我运行两个示例命令",
+      "events": [
+        {
+          "tool": "shell",
+          "args": {
+            "command": "printf 'FIRST_OK\\n'",
+            "reason": "第一步"
+          }
+        },
+        {
+          "tool": "shell",
+          "args": {
+            "command": "printf 'SECOND_OK\\n'",
+            "reason": "第二步"
+          }
+        },
+        {
+          "answer": "两步都完成了。"
+        }
+      ],
+      "decisions": [
+        "approve",
+        "approve"
+      ],
+      "runs": 2
+    },
+    {
+      "id": "deny",
+      "input": "：帮我运行示例命令",
+      "events": [
+        {
+          "tool": "shell",
+          "args": {
+            "command": "printf 'SHOULD_NOT_RUN\\n'",
+            "reason": "测试拒绝"
+          }
+        }
+      ],
+      "decisions": [
+        "deny"
+      ],
+      "runs": 0
+    },
+    {
+      "id": "skill",
+      "input": "：/brief-output 今天跑通测试",
+      "events": [
+        {
+          "tool": "skill_resource",
+          "args": {
+            "path": "references/format.md"
+          }
+        },
+        {
+          "answer": "简报 今天跑通测试。"
+        }
+      ],
+      "runs": 0
+    }
+  ]
+}
