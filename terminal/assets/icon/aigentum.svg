@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+<linearGradient id="agBorder" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0%" stop-color="#FBFCFE"/>
+  <stop offset="25%" stop-color="#E7EBF0"/>
+  <stop offset="50%" stop-color="#CFD6E0"/>
+  <stop offset="78%" stop-color="#B4BECC"/>
+  <stop offset="100%" stop-color="#D6DDE7"/>
+</linearGradient>
+<linearGradient id="agBg" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0%" stop-color="#212833"/>
+  <stop offset="45%" stop-color="#171D26"/>
+  <stop offset="100%" stop-color="#0F141B"/>
+</linearGradient>
+    <linearGradient id="agSilver" gradientUnits="userSpaceOnUse" x1="0" y1="1456" x2="0" y2="-426">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="28%" stop-color="#F8FAFC"/>
+      <stop offset="58%" stop-color="#DCE2EB"/>
+      <stop offset="84%" stop-color="#C2CBD8"/>
+      <stop offset="100%" stop-color="#E6ECF3"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#agBorder)"/>
+  <rect x="46" y="46" width="932" height="932" rx="178" fill="url(#agBg)"/>
+  <path d="M952.0 300H426.0L326.0 0H7.0L549.0 1456H827.0L1372.0 0H1053.0ZM507.0 543H871.0L688.0 1088Z M1414.232 549Q1414.232 798 1532.732 950.0Q1651.232 1102 1852.232 1102Q2030.232 1102 2129.232 980L2141.232 1082H2403.232V36Q2403.232 -106 2338.732 -211.0Q2274.232 -316 2157.232 -371.0Q2040.232 -426 1883.232 -426Q1764.232 -426 1651.232 -378.5Q1538.232 -331 1480.232 -256L1608.232 -80Q1716.232 -201 1870.232 -201Q1985.232 -201 2049.232 -139.5Q2113.232 -78 2113.232 35V93Q2013.232 -20 1850.232 -20Q1655.232 -20 1534.732 132.5Q1414.232 285 1414.232 537ZM1703.232 528Q1703.232 381 1762.232 297.5Q1821.232 214 1924.232 214Q2056.232 214 2113.232 313V768Q2055.232 867 1926.232 867Q1822.232 867 1762.732 782.0Q1703.232 697 1703.232 528Z" transform="translate(220.6347 627.7944) scale(0.240377 -0.240377)" fill="url(#agSilver)"/>
+</svg>

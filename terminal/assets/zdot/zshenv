@@ -1,0 +1,12 @@
+# AIgentum zsh .zshenv wrapper: load user's .zshenv once, keep wrapper ZDOTDIR until .zshrc.
+if [[ -n "${AIGENTUM_ZSH_MODULE_PATH:-}" ]]; then
+  module_path=("${(s.:.)AIGENTUM_ZSH_MODULE_PATH}" $module_path)
+fi
+if [[ -n "${AIGENTUM_ZSH_FPATH:-}" ]]; then
+  fpath=("${(s.:.)AIGENTUM_ZSH_FPATH}" $fpath)
+fi
+if [[ -n "${AIGENTUM_ORIG_ZDOTDIR:-}" && -d "$AIGENTUM_ORIG_ZDOTDIR" ]]; then
+  if [[ -r "$AIGENTUM_ORIG_ZDOTDIR/.zshenv" && "$AIGENTUM_ORIG_ZDOTDIR/.zshenv" != "${AIGENTUM_ZDOT_WRAPPER:-}/.zshenv" ]]; then
+    source "$AIGENTUM_ORIG_ZDOTDIR/.zshenv"
+  fi
+fi

@@ -25,7 +25,7 @@
     {
       "initial": "",
       "event": "type",
-      "text": "：/摘要",
+      "text": "：/skill-摘要",
       "mode": "pick",
       "query": "摘要",
       "matches": [
@@ -36,12 +36,26 @@
     {
       "initial": "",
       "event": "type",
-      "text": "：/bfo",
+      "text": "：/skill-bfo",
       "mode": "pick",
       "query": "bfo",
       "matches": [
         "brief-output"
       ]
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "：/",
+      "mode": "ext",
+      "body": "/"
+    },
+    {
+      "initial": "",
+      "event": "type",
+      "text": "：/model",
+      "mode": "ext",
+      "body": "/model"
     },
     {
       "initial": "echo ",
@@ -76,7 +90,7 @@
     {
       "initial": "",
       "event": "paste",
-      "text": "：/brief-output 不自动提交\n第二行",
+      "text": "：/skill-brief-output 不自动提交\n第二行",
       "mode": "pending"
     }
   ],
@@ -230,7 +244,7 @@
     },
     {
       "id": "skill",
-      "input": "：/brief-output 今天跑通测试",
+      "input": "：/skill-brief-output 今天跑通测试",
       "events": [
         {
           "tool": "skill_resource",

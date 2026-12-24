@@ -1,0 +1,7 @@
+{
+  "arch": "amd64",
+  "edition": "terminal",
+  "goos": "windows",
+  "sha256": "9792111882890e97ff56c69cc3e92dd7567f8820022c49e8bc380144599beb25",
+  "version": "0.1.0-placeholder"
+}

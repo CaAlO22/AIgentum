@@ -1,0 +1,9 @@
+# AIgentum zsh .zshrc wrapper: restore original ZDOTDIR, load user's .zshrc, then attach adapter.
+ZDOTDIR="${AIGENTUM_ORIG_ZDOTDIR:-$HOME}"
+export ZDOTDIR
+if [[ -r "$ZDOTDIR/.zshrc" && "$ZDOTDIR/.zshrc" != "${AIGENTUM_ZDOT_WRAPPER:-}/.zshrc" ]]; then
+  source "$ZDOTDIR/.zshrc"
+fi
+if [[ -n "${AIGENTUM_ASSETS_DIR:-}" && -r "$AIGENTUM_ASSETS_DIR/shell/ag.zsh" ]]; then
+  source "$AIGENTUM_ASSETS_DIR/shell/ag.zsh"
+fi

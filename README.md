@@ -2,10 +2,10 @@
 
 | 入口 | 用途 | 位置 |
 | --- | --- | --- |
-| `ag` | 桌面终端，行首 `：` 提问、`？` 诊断、`：/` 选 Skill | [开发任务书](docs/terminal/README.md) · [Agent 开发入口](AGENTS.md)，待实现 |
+| `ag` | 零参数即可启动的正常桌面终端：行首 `：` 提问、`？` 诊断上条命令，`：` 下 `/` 进入扩展模式（`/skill-` 匹配全局 Skill，`/model` 配置模型）；内嵌助手轻量独立，不拉起完整 Agent | [使用说明](terminal/README.md) · [开发任务书](docs/terminal/README.md) · [Agent 开发入口](AGENTS.md) |
 | `agh` | 在当前终端和当前目录启动完整编码 Agent，`/bye` 返回原 Shell | 本页下方的根 Go 模块，已有实现 |
 
-Windows 和 Linux 计划各提供[两个安装包](docs/terminal/README.md#安装包与启动入口)。`aigentum-terminal` 提供终端和内嵌助手，`aigentum-full` 另含完整 Agent。两版安装时都会自动注册应用名 **AIgentum Terminal** 和全局命令 `ag`，完整版还会注册 `agh`。
+Windows 和 Linux 各设计[两个安装包](docs/terminal/README.md#安装包与启动入口)。`aigentum-terminal` 提供内嵌补丁版终端（基于 `wezterm/` 源码快照自编译，位于 `<Prefix>/runtime/`）和轻量内嵌助手；`aigentum-full` 另含同目录同版本构建的完整 Agent `agh` 与 `ag-core`。两版安装时都会自动注册应用名 **AIgentum Terminal** 和零参数全局命令 `ag`（Windows 含 `App Paths\ag.exe`，支持 `Win+R` 输入 `ag` 回车直接启动），完整版还会注册 `agh`。在 `terminal/` 下执行 `go run ./scripts/package` 构建当前平台的两个内嵌运行时安装包（交叉打包需用 `--runtime-dir-windows`/`--runtime-dir-linux` 指定各平台预编译的补丁终端目录）。Windows 版已完成本地构建与隔离安装验收；Linux 包需在具备 Rust 与 X11/Wayland 开发依赖的 Linux 环境构建。
 
 ## 完整 Agent · agh
 
@@ -461,6 +461,9 @@ aigentum/
 │   ├── tools/                # 标准工具集 + Scope 拦截器
 │   ├── fusion/               # Fusion 编排：worktree、并行子代理、裁决、清理
 │   └── engine/               # ReAct 循环、提示词注入、裁决状态机
-└── .aigentum.json            # 项目级配置示例
+└── .aigentum.json            # 本地项目级配置（不入库，示例见上）
 ```
 
+## 许可证
+
+本项目源码采用 [MIT 许可证](LICENSE)。内嵌的 `wezterm/` 源码快照及由其编译的终端二进制遵循上游 WezTerm 的 MIT 许可证（Copyright (c) 2018-Present Wez Furlong）；安装包内附带的 `THIRD_PARTY_NOTICES.md` 列出 Go 依赖、WezTerm、Go 运行时及其他组件的许可证原文。

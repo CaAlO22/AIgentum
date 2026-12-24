@@ -1,14 +1,19 @@
+# ── WezTerm 源码快照的 Rust 编译产物（源码本体在 wezterm/ 入仓）──
+wezterm/target/
+
 # ── 本地 / 个人数据（敏感，勿提交）────────────────
 # 项目级配置：可能含 api_key，且与个人模型名册、端点绑定
 .aigentum.json
 .aigentum/
 .workbuddy/
 
-# ── 开发文档（内部资料）──────────────────────────
-# AUDIT.md 含明文密钥与内部审计细节；spec/todo 为内部设计与路线图
+# ── 本地开发文档（仅本地保留，不入库）────────────────
+# 审计与规划草稿、分阶段进度记录含本机环境信息，不随仓库公开
 AUDIT.md
 spec.md
 todo
+docs/terminal/status.md
+docs/terminal/next.md
 
 # ── 测试与调试产物 ──────────────────────────────
 test-*.txt
@@ -22,6 +27,9 @@ bin/
 *.dll
 *.so
 *.dylib
+# WezTerm 官方随源码携带的 Windows ConPTY/ANGLE/Mesa 运行库属于构建输入，必须入仓
+!wezterm/assets/**/*.dll
+!wezterm/assets/**/*.exe
 
 # ── Fusion worktree 工作区 ──────────────────────
 .ai/
