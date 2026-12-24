@@ -1,0 +1,83 @@
+.DS_Store
+.idea/
+
+# Build artefacts
+/target/
+/wezterm-char-props/codegen/target
+/wezterm-char-props/codegen/Cargo.lock
+/termwiz/codegen/target
+/termwiz/codegen/Cargo.lock
+.cache/
+
+# Debug artefacts
+dhat-heap.json
+/perf.data*
+**/*.rs.bk
+.*.sw*
+/esctest.log
+
+# Release artefacts
+/.tag
+/AppDir
+/assets/flatpak/generated-sources.json
+/pkg
+/PKGBUILD
+/WezTerm*.AppImage
+/WezTerm*.AppImage.zsync
+/WezTerm*.exe
+/WezTerm*.zip
+/WezTerm-macos-*
+/wezterm*-src.tar.gz
+/wezterm*.deb
+/wezterm*.tar.xz
+/wezterm-linuxbrew.rb
+/wezterm.rb
+/winget-pkgs
+
+# Python runtime caches/build/deps
+/ci/.venv/
+/ci/*.egg-info/
+__pycache__/
+
+# Nix build result symlinks
+/nix/result*
+# VM state (for VM tests)
+*.qcow2
+
+# Docs - ignore generated files
+/mkdocs.yml
+/gh_pages/
+/docs/_site
+/docs/favicon.png
+/docs/favicon.svg
+/docs/fonts/*
+/docs/releases.json
+/docs/SUMMARY.md
+/docs/cli/cli/index.md
+/docs/recipes/index.md
+/docs/colorschemes/**/index.md
+/docs/colorschemes/scheme.css
+/docs/colorschemes/scheme.js
+/docs/config/lua/color/index.md
+/docs/config/lua/config/index.md
+/docs/config/lua/gui-events/index.md
+/docs/config/lua/keyassignment/index.md
+/docs/config/lua/keyassignment/CopyMode/index.md
+/docs/config/lua/mux-events/index.md
+/docs/config/lua/mux-window/index.md
+/docs/config/lua/MuxDomain/index.md
+/docs/config/lua/MuxTab/index.md
+/docs/config/lua/MuxPane/index.md
+/docs/config/lua/pane/index.md
+/docs/config/lua/wezterm.color/index.md
+/docs/config/lua/wezterm.gui/index.md
+/docs/config/lua/wezterm.mux/index.md
+/docs/config/lua/wezterm.procinfo/index.md
+/docs/config/lua/wezterm.serde/index.md
+/docs/config/lua/wezterm.time/index.md
+/docs/config/lua/wezterm.time/Time/index.md
+/docs/config/lua/wezterm.url/index.md
+/docs/config/lua/wezterm/index.md
+/docs/config/lua/window-events/index.md
+/docs/config/lua/window/index.md
+/docs/mermaid.min.js
